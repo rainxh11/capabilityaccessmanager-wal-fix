@@ -28,11 +28,36 @@ function Install-Sqlite3Cli {
 
     Write-Step "Downloading the latest official SQLite command-line tools for Windows x64"
     $downloadPage = Invoke-WebRequest -Uri "https://sqlite.org/download.html" -UseBasicParsing
-    $relativeZip = [regex]::Match(
+    $relativeZip = $null
+
+    # SQLite publishes a machine-readable CSV block in an HTML comment specifically for scripts.
+    $scriptDataMatch = [regex]::Match(
         $downloadPage.Content,
-        'href="(?<path>[^"]*sqlite-tools-win-x64-\d+\.zip)"',
+        '(?s)<!--\s*Download product data for scripts to read\s*(?<csv>.*?)-->',
         [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
-    ).Groups["path"].Value
+    )
+    if ($scriptDataMatch.Success) {
+        $csvLines = $scriptDataMatch.Groups["csv"].Value -split "`r?`n"
+        foreach ($line in $csvLines) {
+            $entryMatch = [regex]::Match(
+                $line.Trim(),
+                '^PRODUCT,[^,]+,(?<path>[^,]*sqlite-tools-win-x64-\d+\.zip),',
+                [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+            )
+            if ($entryMatch.Success) {
+                $relativeZip = $entryMatch.Groups["path"].Value
+                break
+            }
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace($relativeZip)) {
+        $relativeZip = [regex]::Match(
+            $downloadPage.Content,
+            '(?<path>(?:\d{4}/)?sqlite-tools-win-x64-\d+\.zip)',
+            [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+        ).Groups["path"].Value
+    }
 
     if ([string]::IsNullOrWhiteSpace($relativeZip)) {
         throw "Could not find the SQLite Windows x64 tools ZIP on https://sqlite.org/download.html"
